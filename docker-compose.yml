@@ -11,8 +11,8 @@ services:
       WEBUI_PORT: 8080
       TORRENTING_PORT: 6881
     volumes:
-      - qbittorrent_config:/config
-      - ${DOWNLOADS_PATH:-./data/downloads}:/data/downloads
+      - ${APPDATA_ROOT:-/srv/appdata}/qbittorrent:/config
+      - ${DOWNLOADS_PATH:-/srv/downloads}:/data/downloads
     ports:
       - "${QBIT_WEBUI_PORT:-8080}:8080"
       - "${QBIT_TORRENT_PORT:-6881}:6881"
@@ -29,7 +29,7 @@ services:
       PGID: ${PGID:-1000}
       TZ: ${TZ:-Asia/Yekaterinburg}
     volumes:
-      - prowlarr_config:/config
+      - ${APPDATA_ROOT:-/srv/appdata}/prowlarr:/config
     ports:
       - "${PROWLARR_PORT:-9696}:9696"
     networks:
@@ -47,9 +47,9 @@ services:
       PGID: ${PGID:-1000}
       TZ: ${TZ:-Asia/Yekaterinburg}
     volumes:
-      - sonarr_config:/config
-      - ${TV_PATH:-./data/media/tv}:/data/tv
-      - ${DOWNLOADS_PATH:-./data/downloads}:/data/downloads
+      - ${APPDATA_ROOT:-/srv/appdata}/sonarr:/config
+      - ${TV_PATH:-/srv/media/tv}:/data/tv
+      - ${DOWNLOADS_PATH:-/srv/downloads}:/data/downloads
     ports:
       - "${SONARR_PORT:-8989}:8989"
     networks:
@@ -67,9 +67,9 @@ services:
       PGID: ${PGID:-1000}
       TZ: ${TZ:-Asia/Yekaterinburg}
     volumes:
-      - radarr_config:/config
-      - ${MOVIES_PATH:-./data/media/movies}:/data/movies
-      - ${DOWNLOADS_PATH:-./data/downloads}:/data/downloads
+      - ${APPDATA_ROOT:-/srv/appdata}/radarr:/config
+      - ${MOVIES_PATH:-/srv/media/movies}:/data/movies
+      - ${DOWNLOADS_PATH:-/srv/downloads}:/data/downloads
     ports:
       - "${RADARR_PORT:-7878}:7878"
     networks:
@@ -79,13 +79,14 @@ services:
   jellyfin:
     image: jellyfin/jellyfin:latest
     container_name: jellyfin
+    user: "${PUID:-1000}:${PGID:-1000}"
     environment:
       TZ: ${TZ:-Asia/Yekaterinburg}
     volumes:
-      - jellyfin_config:/config
-      - jellyfin_cache:/cache
-      - ${MOVIES_PATH:-./data/media/movies}:/media/movies:ro
-      - ${TV_PATH:-./data/media/tv}:/media/tv:ro
+      - ${APPDATA_ROOT:-/srv/appdata}/jellyfin/config:/config
+      - ${APPDATA_ROOT:-/srv/appdata}/jellyfin/cache:/cache
+      - ${MOVIES_PATH:-/srv/media/movies}:/media/movies:ro
+      - ${TV_PATH:-/srv/media/tv}:/media/tv:ro
     ports:
       - "${JELLYFIN_PORT:-8096}:8096"
       - "7359:7359/udp"
@@ -106,7 +107,7 @@ services:
       PORT: 5055
       LOG_LEVEL: info
     volumes:
-      - jellyseerr_config:/app/config
+      - ${APPDATA_ROOT:-/srv/appdata}/jellyseerr:/app/config
     ports:
       - "${JELLYSEERR_PORT:-5055}:5055"
     healthcheck:
@@ -144,11 +145,4 @@ networks:
     driver: bridge
 
 volumes:
-  qbittorrent_config:
-  prowlarr_config:
-  sonarr_config:
-  radarr_config:
-  jellyfin_config:
-  jellyfin_cache:
-  jellyseerr_config:
   prismarr_data:

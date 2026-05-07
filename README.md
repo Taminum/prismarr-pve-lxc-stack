@@ -1,4 +1,4 @@
-# Prismarr Full Stack for PVE LXC
+# Prismarr Media Stack for Ubuntu VM
 
 This stack brings together:
 
@@ -10,85 +10,115 @@ This stack brings together:
 - Radarr
 - qBittorrent
 
-This variant is tailored for a Proxmox VE LXC running Docker Compose. `Gluetun` is removed, and `qBittorrent` works as a normal service on the internal Docker bridge.
+This variant is meant for a dedicated Ubuntu VM on Proxmox VE. `Gluetun` is intentionally not included, and `qBittorrent` runs as a normal service on the internal Docker bridge.
 
-All app configs are stored in Docker named volumes. Media and downloads are mounted from paths you define in `.env`, so Sonarr and Radarr can see the same files that qBittorrent writes.
+The main host paths inside the VM are:
 
-## One Command on PVE
+- app configs: `/srv/appdata`
+- downloads: `/srv/downloads`
+- media: `/srv/media/movies` and `/srv/media/tv`
 
-If you want the Proxmox host to create the LXC, install Docker inside it, copy this stack, and start everything automatically, use:
+Prismarr itself stays on a Docker-managed volume because the upstream project warns that bind mounts can fail if the host directory is not writable by its internal `www-data` user.
 
-```bash
-PASSWORD='change-me-now' \
-DOWNLOADS_HOST_PATH='/srv/media/downloads' \
-MOVIES_HOST_PATH='/srv/media/movies' \
-TV_HOST_PATH='/srv/media/tv' \
-bash /path/to/stacks/prismarr/pve/create-lxc.sh
-```
+## Recommended VM settings
 
-The host-side bootstrap script is [create-lxc.sh](C:/Users/user/Documents/New%20project/stacks/prismarr/pve/create-lxc.sh). It:
+For a stable everyday setup, I recommend:
 
-- downloads the latest Debian 12 template via `pveam`
-- creates the LXC with `nesting=1`
-- mounts your media paths if you provided them
-- installs Docker Engine and Compose inside the LXC
-- copies the Prismarr stack into `/opt/prismarr-stack`
-- runs `docker compose up -d`
+- Guest OS: Ubuntu 24.04 LTS
+- CPU type: `host`
+- vCPU: `4` minimum, `6` recommended if Jellyfin will transcode or the library is large
+- RAM: `6 GB` minimum, `8 GB` recommended
+- System disk: `32 GB` minimum on SSD, `64 GB` preferred
+- Additional storage: separate virtual disk or network mount for `/srv/downloads` and `/srv/media`
+- SCSI controller: `VirtIO SCSI single`
+- Disk bus: `VirtIO SCSI`
+- Network card: `VirtIO`
+- QEMU Guest Agent: enabled
+- Machine type: `q35` if you might want GPU passthrough later
 
-Useful environment variables for the one-command install:
+If you are not doing hardware transcoding yet, you do not need GPU passthrough on day one.
 
-- `CTID=251`
-- `HOSTNAME=prismarr`
-- `ROOTFS_STORAGE=local-lvm`
-- `TEMPLATE_STORAGE=local`
-- `DISK_SIZE_GB=24`
-- `CORES=4`
-- `MEMORY_MB=4096`
-- `SWAP_MB=1024`
-- `BRIDGE=vmbr0`
-- `IP=dhcp`
-- `GATEWAY=192.168.1.1` for static IP mode
-- `UNPRIVILEGED=0` by default for maximum Docker-in-LXC compatibility
-- `PUID=1000` and `PGID=1000`
-- `TZ=Asia/Yekaterinburg`
+## Repo layout
 
-## PVE LXC notes
+- `docker-compose.yml`
+- `.env.example`
+- `scripts/install-docker-ubuntu.sh`
+- `scripts/prepare-vm.sh`
 
-Before starting the stack, the LXC should have:
+## Step by step
 
-- Docker and Docker Compose installed
-- `features: nesting=1`
-- storage mounted into the LXC if you want media outside the container rootfs
-
-Typical PVE flow is:
-
-1. Mount storage from the Proxmox host into the LXC.
-2. Set `DOWNLOADS_PATH`, `MOVIES_PATH`, and `TV_PATH` in `.env` to those in-container paths.
-3. Start the compose stack inside the LXC.
-
-If you use the one-command bootstrap above, these steps are done for you automatically.
-
-## Start
-
-1. Copy `.env.example` to `.env`.
-2. Fill in `DOWNLOADS_PATH`, `MOVIES_PATH`, and `TV_PATH`.
-3. Start the stack:
+1. Connect to the Ubuntu VM and update the base system.
 
 ```bash
-docker compose --env-file .env up -d
+sudo apt update && sudo apt upgrade -y
+sudo reboot
 ```
 
-Run the command from [stacks/prismarr](C:/Users/user/Documents/New%20project/stacks/prismarr).
+2. Install Git so the VM can clone the repository.
 
-## Host URLs
+```bash
+sudo apt install -y git
+```
 
-- Prismarr: `http://localhost:7070`
-- Jellyfin: `http://localhost:8096`
-- Jellyseerr: `http://localhost:5055`
-- Radarr: `http://localhost:7878`
-- Sonarr: `http://localhost:8989`
-- Prowlarr: `http://localhost:9696`
-- qBittorrent: `http://localhost:8080`
+3. Clone the repository onto the VM.
+
+```bash
+cd /opt
+sudo git clone https://github.com/Taminum/prismarr-pve-lxc-stack.git prismarr-stack
+sudo chown -R "$USER:$USER" /opt/prismarr-stack
+cd /opt/prismarr-stack
+```
+
+4. Install Docker Engine and the Compose plugin from Docker's official Ubuntu repository.
+
+This repository includes a helper script based on the official Docker instructions:
+
+```bash
+sudo bash scripts/install-docker-ubuntu.sh
+```
+
+After this, log out and back in so your user gets the `docker` group.
+
+5. Create your local environment file.
+
+```bash
+cp .env.example .env
+```
+
+Recommended default values:
+
+- `APPDATA_ROOT=/srv/appdata`
+- `DOWNLOADS_PATH=/srv/downloads`
+- `MOVIES_PATH=/srv/media/movies`
+- `TV_PATH=/srv/media/tv`
+- `PUID=1000`
+- `PGID=1000`
+- `TZ=Europe/Moscow` or your actual timezone
+
+6. Prepare the directories on disk.
+
+```bash
+sudo bash scripts/prepare-vm.sh
+```
+
+If `/srv/media/movies` and `/srv/media/tv` already contain files from another server or NAS, make sure the same UID/GID from `.env` can write there.
+
+7. Start the stack.
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+8. Open the apps in a browser.
+
+- Prismarr: `http://VM_IP:7070`
+- Jellyfin: `http://VM_IP:8096`
+- Jellyseerr: `http://VM_IP:5055`
+- Radarr: `http://VM_IP:7878`
+- Sonarr: `http://VM_IP:8989`
+- Prowlarr: `http://VM_IP:9696`
+- qBittorrent: `http://VM_IP:8080`
 
 ## Internal URLs
 
@@ -110,7 +140,7 @@ Set up the stack in this order:
 2. qBittorrent: use `/data/downloads` as the download root.
 3. Prowlarr: add your indexers first.
 4. Sonarr and Radarr:
-   - add qBittorrent as download client at `http://qbittorrent:8080`
+   - add qBittorrent as the download client at `http://qbittorrent:8080`
    - use `/data/tv` and `/data/movies` as root folders
    - sync indexers from Prowlarr
 5. Jellyseerr:
@@ -124,9 +154,18 @@ Set up the stack in this order:
    - Radarr: `http://radarr:7878`
    - Jellyseerr: `http://jellyseerr:5055`
 
+## Upgrades
+
+```bash
+cd /opt/prismarr-stack
+git pull
+docker compose pull
+docker compose up -d
+```
+
 ## Notes
 
-- Prismarr stores secrets in its own internal SQLite volume, which matches the upstream recommendation.
-- Jellyseerr uses a named volume for `/app/config`, so its SQLite data stays inside Docker-managed storage.
 - For clean imports, keep the same logical paths across services: `/data/downloads`, `/data/movies`, `/data/tv`.
-- If the LXC is unprivileged, make sure the mounted media paths are writable by the UID/GID you set as `PUID` and `PGID`.
+- Prismarr uses a Docker volume on purpose because the upstream project warns about bind-mount permission issues for its SQLite data.
+- If you later put the stack behind Nginx Proxy Manager, Traefik, Caddy or Cloudflare Tunnel, adjust `TRUSTED_PROXIES` in `.env`.
+- If you later want Jellyfin hardware transcoding, add GPU passthrough to the VM first and only then update the Jellyfin service.
